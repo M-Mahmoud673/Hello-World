@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""
+loan_calculator.py
+
+Console app to calculate student loan interest and minimum monthly payment
+for a loan with user-provided variable interest-rate periods.
+
+Usage:
+- Enter principal (loan amount)
+- Enter loan term in years
+- Enter number of rate periods
+- For each period provide:
+    - Annual interest rate in percent (e.g. 4.5)
+    - Duration of that rate in months
+The program recalculates the required monthly payment at the start of each
+rate period so the loan will be amortized over the remaining term.
+It then simulates month-by-month to show interest, principal, and remaining balance.
+"""
+import math
+
+def input_float(prompt, min_value=None):
+    while True:
+        try:
+            v = float(input(prompt).strip())
+            if min_value is not None and v < min_value:
+                print(f"Value must be >= {min_value}.")
+                continue
+            return v
+        except ValueError:
+            print("Enter a number.")
+
+def input_int(prompt, min_value=None):
+    while True:
+        try:
+            v = int(input(prompt).strip())
+            if min_value is not None and v < min_value:
+                print(f"Value must be >= {min_value}.")
+                continue
+            return v
+        except ValueError:
+            print("Enter an integer.")
+
+def monthly_payment(balance, monthly_rate, months):
+    # If monthly_rate is zero, simple division
+    if months <= 0:
+        return 0.0
+    if monthly_rate == 0:
+        return balance / months
+    return monthly_rate * balance / (1 - (1 + monthly_rate) ** (-months))
+
+def simulate_schedule(principal, total_months, periods):
+    balance = principal
+    month_counter = 0
+    schedule = []
+    total_interest_paid = 0.0
+    for idx, (annual_rate, months_in_period) in enumerate(periods, start=1):
+        if months_in_period <= 0:
+            continue
+        remaining_months = total_months - month_counter
+        if remaining_months <= 0:
+            break
+        # Cap period months to remaining months
+        months = min(months_in_period, remaining_months)
+        r = annual_rate / 100.0 / 12.0
+        payment = monthly_payment(balance, r, remaining_months)
+        period_interest = 0.0
+        for m in range(1, months + 1):
+            interest = balance * r
+            principal_paid = payment - interest
+            # If last payment would overpay because of rounding or short remaining months:
+            if principal_paid > balance:
+                principal_paid = balance
+                payment = interest + principal_paid
+            balance -= principal_paid
+            period_interest += interest
+            month_counter += 1
+            # Stop if fully paid
+            if balance <= 1e-9:
+                balance = 0.0
+                break
+        total_interest_paid += period_interest
+        schedule.append({
+            "period_index": idx,
+            "annual_rate": annual_rate,
+            "monthly_payment": round(payment, 2),
+            "months_in_period": months,
+            "interest_paid_in_period": round(period_interest, 2),
+            "remaining_balance": round(balance, 2),
+            "remaining_months_after": total_months - month_counter
+        })
+        if balance <= 0:
+            break
+    return schedule, total_interest_paid, balance
+
+def print_schedule(schedule, total_interest, final_balance):
+    print("\nSchedule summary:")
+    for p in schedule:
+        print(f" Period {p['period_index']}: rate={p['annual_rate']}% | "
+              f"payment=${p['monthly_payment']}/mo | months={p['months_in_period']} | "
+              f"interest paid=${p['interest_paid_in_period']} | remaining=${p['remaining_balance']} "
+              f"({p['remaining_months_after']} months left)")
+    print(f"\nTotal interest paid: ${round(total_interest,2)}")
+    print(f"Remaining balance after schedule: ${round(final_balance,2)}")
+
+def main():
+    print("Student Loan Variable-Rate Calculator")
+    principal = input_float("Principal (loan amount) in dollars: ", min_value=0.0)
+    years = input_float("Loan term in years: ", min_value=0.0)
+    total_months = int(round(years * 12))
+    if total_months <= 0:
+        print("Loan term must be at least 1 month.")
+        return
+
+    n_periods = input_int("Number of interest-rate periods: ", min_value=1)
+    periods = []
+    entered_months = 0
+    print("For each period enter the annual interest rate (percent) and duration (months).")
+    for i in range(1, n_periods + 1):
+        rate = input_float(f" Period {i} - annual interest rate (%) : ")
+        months = input_int(f" Period {i} - duration (months)       : ", min_value=0)
+        periods.append((rate, months))
+        entered_months += months
+
+    if entered_months < total_months:
+        # extend last provided rate to cover remaining months
+        remaining = total_months - entered_months
+        print(f"Note: periods covered {entered_months} months; extending last rate by {remaining} months.")
+        if periods:
+            last_rate = periods[-1][0]
+            periods[-1] = (last_rate, periods[-1][1] + remaining)
+        else:
+            # unlikely because n_periods >=1, but handle
+            periods.append((0.0, remaining))
+    elif entered_months > total_months:
+        print(f"Warning: periods sum to {entered_months} months which exceeds loan term ({total_months}). "
+              "Extra months will be ignored.")
+
+    schedule, total_interest, remaining = simulate_schedule(principal, total_months, periods)
+    print_schedule(schedule, total_interest, remaining)
+
+    # Show suggestion for a fixed single monthly payment if user wanted stable payment
+    avg_rate = None
+    # compute weighted average rate by months
+    total_months_used = sum(min(m, total_months) for _, m in periods)
+    if total_months_used > 0:
+        weighted = sum(r * min(m, total_months) for r, m in periods)
+        avg_rate = weighted / total_months_used
+        fixed_payment = monthly_payment(principal, avg_rate/100.0/12.0, total_months)
+        print(f"\nIf you prefer a constant monthly payment using the weighted-average annual rate "
+              f"{round(avg_rate,4)}%, the fixed payment would be: ${round(fixed_payment,2)}/mo")
+
+if __name__ == "__main__":
+    main()
